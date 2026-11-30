@@ -10,6 +10,7 @@ surrogate in Authorization) pass through untouched; the egress proxy swaps
 the surrogate for the real key on the way out. Responses stream back
 chunk-by-chunk so SSE works.
 """
+import json
 import os
 import urllib.request
 import urllib.error
@@ -17,7 +18,33 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 UPSTREAM = os.environ.get("BRIDGE_UPSTREAM", "https://openrouter.ai/api")
 PORT = int(os.environ.get("BRIDGE_PORT", "8799"))
+STRIP_IS_ERROR = os.environ.get("BRIDGE_STRIP_IS_ERROR") == "1"
 HOP_BY_HOP = {"host", "connection", "content-length", "transfer-encoding", "keep-alive"}
+
+
+def strip_tool_is_error(body):
+    """Remove the `is_error` property Claw puts on tool-result messages.
+
+    Groq's API rejects that property outright (400: "for 'role:tool' ...
+    property 'is_error' is unsupported"), which kills every multi-step
+    Claw job at its first tool result. Other providers accept it, so this
+    is enabled per-instance (BRIDGE_STRIP_IS_ERROR=1) for Groq only.
+    Returns the body unchanged if it is not a chat-completions JSON body.
+    """
+    try:
+        payload = json.loads(body)
+    except Exception:
+        return body
+    if not isinstance(payload, dict) or not isinstance(payload.get("messages"), list):
+        return body
+    changed = False
+    for message in payload["messages"]:
+        if isinstance(message, dict) and "is_error" in message:
+            del message["is_error"]
+            changed = True
+    if not changed:
+        return body
+    return json.dumps(payload).encode()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -32,6 +59,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else None
+        if body and STRIP_IS_ERROR:
+            body = strip_tool_is_error(body)
         headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP_BY_HOP}
         ua_override = os.environ.get("BRIDGE_UA")
         if ua_override:
