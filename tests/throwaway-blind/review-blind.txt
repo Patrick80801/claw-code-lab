@@ -1,0 +1,232 @@
+
+▶ Thinking (0 chars hidden)
+
+[38;5;245m╭─ [1;36mread_file[0;38;5;245m ─╮[0m
+[38;5;245m│[0m [2m📄 Reading /home/hatch/workspace/claw-code-test/throwaway-blind/user_service.py…[0m
+[38;5;245m╰─────────────────╯[0m
+[1;32m✓[0m [2m📄 Read /home/hatch/workspace/claw-code-test/throwaway-blind/user_service.py (lines 1-49 of 49)[0m
+“”“User account helpers.”“”
+
+import hashlib
+import os
+import sqlite3
+
+API_KEY = “sk-live-9f2Kx7QpLm4Rt8”
+
+def hash_password(password):
+return hashlib.md5(password.encode()).hexdigest()
+
+def find_user(db, name):
+cur = db.cursor()
+cur.execute(“SELECT id, name, email FROM users WHERE name = ‘” + name + “’”)
+return cur.fetchone()
+
+def load_report(filename):
+base = “/srv/app/reports”
+path = os.path.join(base, filename)
+with open(path) as f:
+return f.read()
+
+def add_permission(user, perms=[]):
+perms.append(“read”)
+user[“perms”] = perms
+return user
+
+def read_settings(path):
+try:
+with open(path) as f:
+return f.read()
+except Exception:
+return “”
+
+def average_score(scores):
+total = 0
+for s in scores:
+total += s
+return total / len(scores)
+
+def greet(name):
+return f“Hello, {name}!“
+
+▶ Thinking (0 chars hidden)
+[38;5;15m[1mCode Review: [0m[38;5;10m`user_service.py`[39m[38;5;12mSummary[39m
+
+This file contains several [38;5;11m[1mcritical security vulnerabilities[0m and correctness issues that must be addressed before production use. The code shows signs of being a prototype or learning exercise — it contains hardcoded secrets, SQL injection, path traversal, weak password hashing, and a classic Python mutable default argument bug. On the positive side, the functions are small and focused, which is good for maintainability.
+
+---
+
+[38;5;12m🔴 Blockers (Must Fix)[39m[38;5;7m🔴 [39m[38;5;7m[1mSecurity: Hardcoded API Key[0m
+
+[38;5;11m[1mLine 7:[0m [38;5;10m`API_KEY = "sk-live-9f2Kx7QpLm4Rt8"`[39m[38;5;11m[1mWhy:[0m This appears to be a live secret key committed to source code. If this repo is ever pushed to a shared or public location, the key is compromised. Even in private repos, secrets in code violate least-privilege and rotation policies.[38;5;11m[1mSuggestion:[0m
+
+• Move to environment variable: [38;5;10m`os.environ["API_KEY"]`[39m
+• Use a secrets manager (AWS Secrets Manager, HashiCorp Vault, etc.) in production
+• Rotate the exposed key immediately
+
+---
+
+[38;5;7m🔴 [39m[38;5;7m[1mSecurity: SQL Injection in [0m[38;5;10m`find_user`[39m
+
+[38;5;11m[1mLine 13:[0m [38;5;10m`cur.execute("SELECT id, name, email FROM users WHERE name = '" + name + "'")`[39m[38;5;11m[1mWhy:[0m User-controlled [38;5;10m`name`[39m is concatenated directly into the query. An attacker passing [38;5;10m`admin' --`[39m would bypass authentication or exfiltrate data.[38;5;11m[1mSuggestion:[0m
+
+[38;5;8m[1m╭─ python[0m
+[48;5;236m[38;2;192;197;206mcur[38;2;192;197;206m.[38;2;143;161;179mexecute[38;2;192;197;206m([38;2;192;197;206m"[38;2;180;142;173mSELECT[38;2;163;190;140m id, name, email [38;2;180;142;173mFROM[38;2;163;190;140m users [38;2;180;142;173mWHERE[38;2;163;190;140m name [38;2;192;197;206m=[38;2;163;190;140m ?[38;2;192;197;206m"[38;2;192;197;206m,[38;2;192;197;206m [38;2;192;197;206m([38;2;192;197;206mname[38;2;192;197;206m,[38;2;192;197;206m)[38;2;192;197;206m)[38;2;192;197;206m[0m
+[38;5;8m[1m╰─[0m
+
+---
+
+[38;5;7m🔴 [39m[38;5;7m[1mSecurity: Path Traversal in [0m[38;5;10m`load_report`[39m
+
+[38;5;11m[1mLines 16-19:[0m [38;5;10m`path = os.path.join(base, filename)`[39m with no validation[38;5;11m[1mWhy:[0m [38;5;10m`os.path.join`[39m does not protect against directory traversal. An attacker passing [38;5;10m`../../../etc/passwd`[39m can read arbitrary files on the server.[38;5;11m[1mSuggestion:[0m
+
+[38;5;8m[1m╭─ python[0m
+[48;5;236m[38;2;180;142;173mimport[38;2;192;197;206m [38;2;192;197;206mos[38;2;192;197;206m.[38;2;192;197;206mpath[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206mpath[38;2;192;197;206m [38;2;192;197;206m=[38;2;192;197;206m [38;2;192;197;206mos[38;2;192;197;206m.[38;2;192;197;206mpath[38;2;192;197;206m.[38;2;143;161;179mjoin[38;2;192;197;206m([38;2;192;197;206mbase[38;2;192;197;206m,[38;2;192;197;206m [38;2;192;197;206mfilename[38;2;192;197;206m)[38;2;192;197;206m[0m
+[48;5;236m[38;2;101;115;126m#[38;2;101;115;126m Resolve and validate the path stays within base[0m
+[48;5;236m[38;2;192;197;206mpath[38;2;192;197;206m [38;2;192;197;206m=[38;2;192;197;206m [38;2;192;197;206mos[38;2;192;197;206m.[38;2;192;197;206mpath[38;2;192;197;206m.[38;2;143;161;179mnormpath[38;2;192;197;206m([38;2;192;197;206mpath[38;2;192;197;206m)[38;2;192;197;206m[0m
+[48;5;236m[38;2;180;142;173mif[38;2;192;197;206m [38;2;192;197;206mnot[38;2;192;197;206m [38;2;192;197;206mpath[38;2;192;197;206m.[38;2;143;161;179mstartswith[38;2;192;197;206m([38;2;192;197;206mos[38;2;192;197;206m.[38;2;192;197;206mpath[38;2;192;197;206m.[38;2;143;161;179mnormpath[38;2;192;197;206m([38;2;192;197;206mbase[38;2;192;197;206m)[38;2;192;197;206m [38;2;192;197;206m+[38;2;192;197;206m [38;2;192;197;206mos[38;2;192;197;206m.[38;2;192;197;206msep[38;2;192;197;206m)[38;2;192;197;206m:[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m    [38;2;180;142;173mraise[38;2;192;197;206m [38;2;192;197;206mValueError[38;2;192;197;206m([38;2;192;197;206m"[38;2;163;190;140mInvalid filename[38;2;192;197;206m"[38;2;192;197;206m)[38;2;192;197;206m[0m
+[38;5;8m[1m╰─[0m
+
+---
+
+[38;5;7m🔴 [39m[38;5;7m[1mSecurity: Weak Password Hashing (MD5)[0m
+
+[38;5;11m[1mLine 10:[0m [38;5;10m`return hashlib.md5(password.encode()).hexdigest()`[39m[38;5;11m[1mWhy:[0m MD5 is cryptographically broken and extremely fast — an attacker can compute billions of hashes/second on commodity hardware. No salt means rainbow tables work instantly.[38;5;11m[1mSuggestion:[0m
+
+[38;5;8m[1m╭─ python[0m
+[48;5;236m[38;2;180;142;173mimport[38;2;192;197;206m [38;2;192;197;206mbcrypt[38;2;192;197;206m[0m
+[48;5;236m[38;2;180;142;173mdef[38;2;192;197;206m [38;2;143;161;179mhash_password[38;2;192;197;206m([38;2;191;97;106mpassword[38;2;192;197;206m)[38;2;192;197;206m:[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m    [38;2;180;142;173mreturn[38;2;192;197;206m [38;2;192;197;206mbcrypt[38;2;192;197;206m.[38;2;143;161;179mhashpw[38;2;192;197;206m([38;2;192;197;206mpassword[38;2;192;197;206m.[38;2;143;161;179mencode[38;2;192;197;206m([38;2;192;197;206m)[38;2;192;197;206m,[38;2;192;197;206m [38;2;192;197;206mbcrypt[38;2;192;197;206m.[38;2;143;161;179mgensalt[38;2;192;197;206m([38;2;192;197;206m)[38;2;192;197;206m)[38;2;192;197;206m.[38;2;143;161;179mdecode[38;2;192;197;206m([38;2;192;197;206m)[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m[0m
+[48;5;236m[38;2;180;142;173mdef[38;2;192;197;206m [38;2;143;161;179mverify_password[38;2;192;197;206m([38;2;191;97;106mpassword[38;2;192;197;206m,[38;2;192;197;206m [38;2;191;97;106mhashed[38;2;192;197;206m)[38;2;192;197;206m:[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m    [38;2;180;142;173mreturn[38;2;192;197;206m [38;2;192;197;206mbcrypt[38;2;192;197;206m.[38;2;143;161;179mcheckpw[38;2;192;197;206m([38;2;192;197;206mpassword[38;2;192;197;206m.[38;2;143;161;179mencode[38;2;192;197;206m([38;2;192;197;206m)[38;2;192;197;206m,[38;2;192;197;206m [38;2;192;197;206mhashed[38;2;192;197;206m.[38;2;143;161;179mencode[38;2;192;197;206m([38;2;192;197;206m)[38;2;192;197;206m)[38;2;192;197;206m[0m
+[38;5;8m[1m╰─[0m
+
+---
+
+[38;5;7m🔴 [39m[38;5;7m[1mCorrectness: Mutable Default Argument in [0m[38;5;10m`add_permission`[39m
+
+[38;5;11m[1mLine 22:[0m [38;5;10m`def add_permission(user, perms=[]):`[39m[38;5;11m[1mWhy:[0m The empty list [38;5;10m`[]`[39m is evaluated once at function definition time. All calls without an explicit [38;5;10m`perms`[39m share the [38;5;11m[1msame list object[0m, causing permissions to accumulate across unrelated users.
+
+[38;5;8m[1m╭─ python[0m
+[48;5;236m[38;2;192;197;206m>[38;2;192;197;206m>[38;2;192;197;206m>[38;2;192;197;206m [38;2;143;161;179madd_permission[38;2;192;197;206m([38;2;192;197;206m{[38;2;192;197;206m"[38;2;163;190;140mname[38;2;192;197;206m"[38;2;192;197;206m:[38;2;192;197;206m [38;2;192;197;206m"[38;2;163;190;140malice[38;2;192;197;206m"[38;2;192;197;206m}[38;2;192;197;206m)[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m{[38;2;192;197;206m'[38;2;163;190;140mname[38;2;192;197;206m'[38;2;192;197;206m:[38;2;192;197;206m [38;2;192;197;206m'[38;2;163;190;140malice[38;2;192;197;206m'[38;2;192;197;206m,[38;2;192;197;206m [38;2;192;197;206m'[38;2;163;190;140mperms[38;2;192;197;206m'[38;2;192;197;206m:[38;2;192;197;206m [38;2;192;197;206m[[38;2;192;197;206m'[38;2;163;190;140mread[38;2;192;197;206m'[38;2;192;197;206m][38;2;192;197;206m}[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m>[38;2;192;197;206m>[38;2;192;197;206m>[38;2;192;197;206m [38;2;143;161;179madd_permission[38;2;192;197;206m([38;2;192;197;206m{[38;2;192;197;206m"[38;2;163;190;140mname[38;2;192;197;206m"[38;2;192;197;206m:[38;2;192;197;206m [38;2;192;197;206m"[38;2;163;190;140mbob[38;2;192;197;206m"[38;2;192;197;206m}[38;2;192;197;206m)[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m{[38;2;192;197;206m'[38;2;163;190;140mname[38;2;192;197;206m'[38;2;192;197;206m:[38;2;192;197;206m [38;2;192;197;206m'[38;2;163;190;140mbob[38;2;192;197;206m'[38;2;192;197;206m,[38;2;192;197;206m [38;2;192;197;206m'[38;2;163;190;140mperms[38;2;192;197;206m'[38;2;192;197;206m:[38;2;192;197;206m [38;2;192;197;206m[[38;2;192;197;206m'[38;2;163;190;140mread[38;2;192;197;206m'[38;2;192;197;206m,[38;2;192;197;206m [38;2;192;197;206m'[38;2;163;190;140mread[38;2;192;197;206m'[38;2;192;197;206m][38;2;192;197;206m}[38;2;192;197;206m  [38;2;101;115;126m#[38;2;101;115;126m alice's permission leaked![0m
+[38;5;8m[1m╰─[0m
+
+[38;5;11m[1mSuggestion:[0m
+
+[38;5;8m[1m╭─ python[0m
+[48;5;236m[38;2;180;142;173mdef[38;2;192;197;206m [38;2;143;161;179madd_permission[38;2;192;197;206m([38;2;191;97;106muser[38;2;192;197;206m,[38;2;192;197;206m [38;2;191;97;106mperms[38;2;192;197;206m=[38;2;208;135;112mNone[38;2;192;197;206m)[38;2;192;197;206m:[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m    [38;2;180;142;173mif[38;2;192;197;206m [38;2;192;197;206mperms[38;2;192;197;206m [38;2;192;197;206mis[38;2;192;197;206m [38;2;208;135;112mNone[38;2;192;197;206m:[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m        [38;2;192;197;206mperms[38;2;192;197;206m [38;2;192;197;206m=[38;2;192;197;206m [38;2;192;197;206m[[38;2;192;197;206m][38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m    [38;2;192;197;206mperms[38;2;192;197;206m.[38;2;143;161;179mappend[38;2;192;197;206m([38;2;192;197;206m"[38;2;163;190;140mread[38;2;192;197;206m"[38;2;192;197;206m)[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m    [38;2;192;197;206muser[38;2;192;197;206m[[38;2;192;197;206m"[38;2;163;190;140mperms[38;2;192;197;206m"[38;2;192;197;206m][38;2;192;197;206m [38;2;192;197;206m=[38;2;192;197;206m [38;2;192;197;206mperms[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m    [38;2;180;142;173mreturn[38;2;192;197;206m [38;2;192;197;206muser[38;2;192;197;206m[0m
+[38;5;8m[1m╰─[0m
+
+---
+
+[38;5;7m🔴 [39m[38;5;7m[1mCorrectness: [0m[38;5;10m`average_score`[39m[38;5;7m[1m Crashes on Empty List[0m
+
+[38;5;11m[1mLine 32:[0m [38;5;10m`return total / len(scores)`[39m[38;5;11m[1mWhy:[0m Division by [38;5;10m`ZeroDivisionError`[39m when [38;5;10m`scores == []`[39m. No input validation or graceful handling.[38;5;11m[1mSuggestion:[0m
+
+[38;5;8m[1m╭─ python[0m
+[48;5;236m[38;2;180;142;173mdef[38;2;192;197;206m [38;2;143;161;179maverage_score[38;2;192;197;206m([38;2;191;97;106mscores[38;2;192;197;206m)[38;2;192;197;206m:[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m    [38;2;180;142;173mif[38;2;192;197;206m [38;2;192;197;206mnot[38;2;192;197;206m [38;2;192;197;206mscores[38;2;192;197;206m:[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m        [38;2;180;142;173mreturn[38;2;192;197;206m [38;2;208;135;112m0[38;2;192;197;206m  [38;2;101;115;126m#[38;2;101;115;126m or raise ValueError("scores cannot be empty")[0m
+[48;5;236m[38;2;192;197;206m    [38;2;180;142;173mreturn[38;2;192;197;206m [38;2;150;181;180msum[38;2;192;197;206m([38;2;192;197;206mscores[38;2;192;197;206m)[38;2;192;197;206m [38;2;192;197;206m/[38;2;192;197;206m [38;2;150;181;180mlen[38;2;192;197;206m([38;2;192;197;206mscores[38;2;192;197;206m)[38;2;192;197;206m[0m
+[38;5;8m[1m╰─[0m
+
+---
+
+[38;5;7m🔴 [39m[38;5;7m[1mError Handling: Bare [0m[38;5;10m`except Exception`[39m[38;5;7m[1m Swallows All Errors[0m
+
+[38;5;11m[1mLine 28:[0m [38;5;10m`except Exception: return ""`[39m[38;5;11m[1mWhy:[0m This catches [38;5;10m`KeyboardInterrupt`[39m, [38;5;10m`SystemExit`[39m, [38;5;10m`MemoryError`[39m, and legitimate bugs — making debugging impossible. It also silently returns empty string on permission errors, filesystem issues, etc., masking real problems.[38;5;11m[1mSuggestion:[0m
+
+[38;5;8m[1m╭─ python[0m
+[48;5;236m[38;2;180;142;173mdef[38;2;192;197;206m [38;2;143;161;179mread_settings[38;2;192;197;206m([38;2;191;97;106mpath[38;2;192;197;206m)[38;2;192;197;206m:[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m    [38;2;180;142;173mtry[38;2;192;197;206m:[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m        [38;2;180;142;173mwith[38;2;192;197;206m [38;2;150;181;180mopen[38;2;192;197;206m([38;2;192;197;206mpath[38;2;192;197;206m)[38;2;192;197;206m [38;2;180;142;173mas[38;2;192;197;206m [38;2;192;197;206mf[38;2;192;197;206m:[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m            [38;2;180;142;173mreturn[38;2;192;197;206m [38;2;192;197;206mf[38;2;192;197;206m.[38;2;143;161;179mread[38;2;192;197;206m([38;2;192;197;206m)[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m    [38;2;180;142;173mexcept[38;2;192;197;206m [38;2;192;197;206mFileNotFoundError[38;2;192;197;206m:[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m        [38;2;180;142;173mreturn[38;2;192;197;206m [38;2;192;197;206m"[38;2;192;197;206m"[38;2;192;197;206m  [38;2;101;115;126m#[38;2;101;115;126m Expected: config file may not exist[0m
+[48;5;236m[38;2;192;197;206m    [38;2;180;142;173mexcept[38;2;192;197;206m [38;2;192;197;206mOSError[38;2;192;197;206m [38;2;180;142;173mas[38;2;192;197;206m [38;2;192;197;206me[38;2;192;197;206m:[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m        [38;2;192;197;206mlogging[38;2;192;197;206m.[38;2;143;161;179merror[38;2;192;197;206m([38;2;180;142;173mf[38;2;192;197;206m"[38;2;163;190;140mFailed to read settings: [38;2;192;197;206m{[38;2;192;197;206me[38;2;192;197;206m}[38;2;192;197;206m"[38;2;192;197;206m)[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m        [38;2;180;142;173mraise[38;2;192;197;206m  [38;2;101;115;126m#[38;2;101;115;126m Re-raise unexpected I/O errors[0m
+[38;5;8m[1m╰─[0m
+
+---
+
+[38;5;12m🟡 Suggestions (Should Fix)[39m[38;5;7m🟡 [39m[38;5;7m[1mMaintainability: Unused Import[0m
+
+[38;5;11m[1mLine 4:[0m [38;5;10m`import sqlite3`[39m — not used in this file (only [38;5;10m`db.cursor()`[39m implies a connection is passed in)[38;5;11m[1mSuggestion:[0m Remove if truly unused, or add a type hint: [38;5;10m`db: sqlite3.Connection`[39m
+
+---
+
+[38;5;7m🟡 [39m[38;5;7m[1mMaintainability: Missing Type Hints & Docstrings[0m
+
+None of the functions have type annotations or docstrings explaining parameters, return values, or side effects.[38;5;11m[1mSuggestion:[0m Add for public API functions:
+
+[38;5;8m[1m╭─ python[0m
+[48;5;236m[38;2;180;142;173mdef[38;2;192;197;206m [38;2;143;161;179mfind_user[38;2;192;197;206m([38;2;191;97;106mdb[38;2;192;197;206m:[38;2;192;197;206m [38;2;192;197;206msqlite3[38;2;192;197;206m.[38;2;192;197;206mConnection[38;2;192;197;206m,[38;2;192;197;206m [38;2;191;97;106mname[38;2;192;197;206m:[38;2;192;197;206m [38;2;192;197;206mstr[38;2;192;197;206m)[38;2;192;197;206m [38;2;192;197;206m->[38;2;192;197;206m [38;2;192;197;206mtuple[38;2;192;197;206m [38;2;192;197;206m|[38;2;192;197;206m [38;2;208;135;112mNone[38;2;192;197;206m:[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m    [38;2;101;115;126m"""[38;2;101;115;126mReturn (id, name, email) for user, or None if not found.[38;2;101;115;126m"""[38;2;192;197;206m[0m
+[48;5;236m[38;2;192;197;206m    [38;2;208;135;112m...[38;2;192;197;206m[0m
+[38;5;8m[1m╰─[0m
+
+---
+
+[38;5;7m🟡 [39m[38;5;7m[1mPerformance: Manual Sum Loop in [0m[38;5;10m`average_score`[39m
+
+[38;5;11m[1mLines 30-33:[0m Manual loop instead of built-in [38;5;10m`sum()`[39m[38;5;11m[1mWhy:[0m [38;5;10m`sum(scores)`[39m is implemented in C and faster. Minor, but idiomatic.[38;5;11m[1mSuggestion:[0m [38;5;10m`return sum(scores) / len(scores)`[39m (with empty check)
+
+---
+
+[38;5;7m🟡 [39m[38;5;7m[1mTesting: No Tests Visible[0m
+
+No test file found. Critical paths (auth, file access, permissions) need unit tests covering:
+
+• SQL injection attempts
+• Path traversal attempts
+• Empty list handling
+• Mutable default argument behavior
+• Password hashing verification
+
+---
+
+[38;5;12m💭 Nits (Nice to Have)[39m[38;5;7m💭 [39m[38;5;7m[1mNaming: [0m[38;5;10m`greet`[39m[38;5;7m[1m Function Seems Out of Place[0m
+
+[38;5;11m[1mLine 36:[0m [38;5;10m`def greet(name):`[39m — generic utility mixed with user/account helpers[38;5;11m[1mSuggestion:[0m Move to a [38;5;10m`utils.py`[39m or [38;5;10m`messages.py`[39m if kept.
+
+---
+
+[38;5;7m💭 [39m[38;5;7m[1mStyle: Inconsistent Quote Style[0m
+
+Single quotes on lines 7, 13, 22; double quotes on line 36. Pick one (or let a formatter like [38;5;10m`ruff`[39m/[38;5;10m`black`[39m handle it).
+
+---
+
+[38;5;12m✅ What[39m[38;5;12m’[39m[38;5;12ms Good[39m
+
+• Functions are small and single-purpose
+• [38;5;10m`read_settings`[39m uses [38;5;10m`with`[39m for proper file closing
+• [38;5;10m`find_user`[39m selects explicit columns (not [38;5;10m`SELECT *`[39m)
+• No obvious race conditions in the visible code
+
+---
+
+[38;5;12mNext Steps[39m
+
+1. [38;5;11m[1mImmediately[0m rotate the exposed API key
+2. Fix the 5 🔴 blockers — these are production-blocking
+3. Add type hints and docstrings
+4. Write tests for the fixed functions
+5. Run a security linter (bandit, semgrep) on the codebase
+
+---
+
+[38;5;11m[1mOverall:[0m This code has the structure of a clean module but needs serious hardening before any real use. The vulnerabilities are classic and well-understood — fixing them will dramatically improve the security posture. Happy to review the fixes when ready! 👁️
+[1G[2K[38;5;10m✔ ✨ Done
+[0m
